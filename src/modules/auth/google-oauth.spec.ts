@@ -14,6 +14,7 @@ import { HttpExceptionFilter } from '../../common/filters/http-exception.filter.
 import { WorkspaceRole, WorkspaceType } from '../../generated/prisma/enums.js';
 import { AuthController } from './auth.controller.js';
 import { AuthService } from './auth.service.js';
+import { GoogleOAuthCallbackExceptionFilter } from './filters/google-oauth-callback-exception.filter.js';
 import { GoogleOAuthGuard } from './guards/google-oauth.guard.js';
 import {
   GOOGLE_OAUTH_STATE_COOKIE,
@@ -256,6 +257,8 @@ describe('Google OAuth 2.0 Integration', () => {
         name: 'Andi',
         email: 'andi@gmail.com',
         avatarUrl: 'https://example.com/photo.jpg',
+        passwordHash: null,
+        googleId: 'sub-andi',
         preferredCurrency: 'IDR',
         dateFormat: 'DD/MM/YYYY',
         theme: 'LIGHT',
@@ -273,6 +276,10 @@ describe('Google OAuth 2.0 Integration', () => {
       });
 
       expect(result.defaultWorkspaceId).toBe('ws-personal-g1');
+      expect(result.user.hasPassword).toBe(false);
+      expect(result.user.hasGoogleAccount).toBe(true);
+      expect('passwordHash' in result.user).toBe(false);
+      expect('googleId' in result.user).toBe(false);
       expect(result.tokens.accessToken).toBe('signed-jwt-access');
       expect(result.tokens.refreshToken).toHaveLength(96);
 
@@ -326,6 +333,8 @@ describe('Google OAuth 2.0 Integration', () => {
         name: 'Budi',
         email: 'budi@gmail.com',
         avatarUrl: 'https://example.com/budi.jpg',
+        passwordHash: '$argon2id$existing-hash',
+        googleId: 'sub-budi',
         preferredCurrency: 'IDR',
         dateFormat: 'DD/MM/YYYY',
         theme: 'LIGHT',
@@ -343,6 +352,8 @@ describe('Google OAuth 2.0 Integration', () => {
       });
 
       expect(result.defaultWorkspaceId).toBe('ws-existing-1');
+      expect(result.user.hasPassword).toBe(true);
+      expect(result.user.hasGoogleAccount).toBe(true);
       expect(mockPrisma.workspace.create).not.toHaveBeenCalled();
 
       const updateCallData = mockPrisma.user.update.mock.calls[0][0].data;
@@ -372,6 +383,34 @@ describe('Google OAuth 2.0 Integration', () => {
           currentPassword: 'SomePassword123!',
           newPassword: 'NewPassword123!',
           confirmPassword: 'NewPassword123!',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('allows Google-only user to set an initial local password and rejects if already set', async () => {
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: 'user-g-only',
+        passwordHash: null,
+      });
+
+      const ok = await authService.setPassword('user-g-only', {
+        newPassword: 'LocalPassword123!',
+        confirmPassword: 'LocalPassword123!',
+      });
+      expect(ok).toEqual({ passwordSet: true });
+      expect(mockPrisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-g-only' },
+        data: { passwordHash: expect.stringMatching(/^\$argon2id\$/) },
+      });
+
+      mockPrisma.user.findUnique.mockResolvedValueOnce({
+        id: 'user-has-pass',
+        passwordHash: '$argon2id$already-set',
+      });
+      await expect(
+        authService.setPassword('user-has-pass', {
+          newPassword: 'LocalPassword123!',
+          confirmPassword: 'LocalPassword123!',
         }),
       ).rejects.toThrow(BadRequestException);
     });
@@ -427,6 +466,7 @@ describe('Google OAuth 2.0 Integration', () => {
         providers: [
           GoogleStrategy,
           GoogleOAuthGuard,
+          GoogleOAuthCallbackExceptionFilter,
           { provide: AuthService, useValue: mockAuthService },
         ],
       }).compile();
@@ -487,6 +527,17 @@ describe('Google OAuth 2.0 Integration', () => {
         .get('/api/v1/auth/google/callback?code=fake-code&state=forged.state')
         .expect(403);
 
+      expect(mockAuthService.loginWithGoogle).not.toHaveBeenCalled();
+    });
+
+    it('redirects GET /api/v1/auth/google/callback?error=access_denied back to frontend login', async () => {
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/auth/google/callback?error=access_denied')
+        .expect(302);
+
+      expect(response.headers.location).toBe(
+        'http://localhost:5173/login?oauthError=access_denied',
+      );
       expect(mockAuthService.loginWithGoogle).not.toHaveBeenCalled();
     });
 

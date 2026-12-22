@@ -15,12 +15,18 @@ import { WorkspaceRole, WorkspaceType } from '../../generated/prisma/enums.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { AuditLogsService } from '../audit-logs/audit-logs.service.js';
 import { CategoriesService } from '../categories/categories.service.js';
-import { SafeUser, USER_SAFE_SELECT } from '../users/users.service.js';
+import {
+  SafeUser,
+  toSafeUser,
+  USER_SAFE_SELECT,
+  USER_SAFE_WITH_AUTH_SELECT,
+} from '../users/users.service.js';
 import { ChangePasswordDto } from './dto/change-password.dto.js';
 import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { SetPasswordDto } from './dto/set-password.dto.js';
 import type { GoogleOAuthUser } from './strategies/google.strategy.js';
 
 const DEFAULT_NOTIFICATION_PREFERENCES = {
@@ -98,7 +104,11 @@ export class AuthService {
         tx,
       );
 
-      return { user, tokens, defaultWorkspaceId: workspace.id };
+      return {
+        user: toSafeUser({ ...user, passwordHash, googleId: null }),
+        tokens,
+        defaultWorkspaceId: workspace.id,
+      };
     });
 
     return result;
@@ -110,10 +120,7 @@ export class AuthService {
   ): Promise<AuthResponsePayload> {
     const userRecord = await this.prisma.user.findUnique({
       where: { email: dto.email },
-      select: {
-        ...USER_SAFE_SELECT,
-        passwordHash: true,
-      },
+      select: USER_SAFE_WITH_AUTH_SELECT,
     });
 
     if (!userRecord) {
@@ -134,7 +141,7 @@ export class AuthService {
       throw new UnauthorizedException('Email atau password salah.');
     }
 
-    const { passwordHash: _omitted, ...user } = userRecord;
+    const user = toSafeUser(userRecord);
     const defaultWorkspaceId = await this.resolveDefaultWorkspaceId(
       this.prisma,
       user.id,
@@ -178,19 +185,13 @@ export class AuthService {
     return this.prisma.$transaction(async (tx) => {
       let existing = await tx.user.findUnique({
         where: { googleId: googleUser.googleId },
-        select: {
-          ...USER_SAFE_SELECT,
-          googleId: true,
-        },
+        select: USER_SAFE_WITH_AUTH_SELECT,
       });
 
       if (!existing) {
         existing = await tx.user.findUnique({
           where: { email: normalizedEmail },
-          select: {
-            ...USER_SAFE_SELECT,
-            googleId: true,
-          },
+          select: USER_SAFE_WITH_AUTH_SELECT,
         });
       }
 
@@ -209,7 +210,7 @@ export class AuthService {
 
       if (!existing) {
         isNewUser = true;
-        user = await tx.user.create({
+        const createdUser = await tx.user.create({
           data: {
             name: googleUser.name,
             email: normalizedEmail,
@@ -218,8 +219,9 @@ export class AuthService {
             avatarUrl: googleUser.avatarUrl,
             notificationPreferences: DEFAULT_NOTIFICATION_PREFERENCES,
           },
-          select: USER_SAFE_SELECT,
+          select: USER_SAFE_WITH_AUTH_SELECT,
         });
+        user = toSafeUser(createdUser);
 
         const workspace = await this.createPersonalWorkspaceForUser(tx, user);
         defaultWorkspaceId = workspace.id;
@@ -228,17 +230,17 @@ export class AuthService {
         const shouldSetAvatar = !existing.avatarUrl && Boolean(googleUser.avatarUrl);
 
         if (shouldLinkGoogle || shouldSetAvatar) {
-          user = await tx.user.update({
+          const updatedUser = await tx.user.update({
             where: { id: existing.id },
             data: {
               ...(shouldLinkGoogle ? { googleId: googleUser.googleId } : {}),
               ...(shouldSetAvatar ? { avatarUrl: googleUser.avatarUrl } : {}),
             },
-            select: USER_SAFE_SELECT,
+            select: USER_SAFE_WITH_AUTH_SELECT,
           });
+          user = toSafeUser(updatedUser);
         } else {
-          const { googleId: _omitted, ...safeUser } = existing;
-          user = safeUser;
+          user = toSafeUser(existing);
         }
 
         defaultWorkspaceId = await this.resolveDefaultWorkspaceId(tx, user.id);
@@ -461,6 +463,56 @@ export class AuthService {
     });
 
     return { changed: true };
+  }
+
+  /** Allows a Google-only user (without local passwordHash) to set an initial local password. */
+  async setPassword(
+    userId: string,
+    dto: SetPasswordDto,
+  ): Promise<{ passwordSet: true }> {
+    if (dto.newPassword !== dto.confirmPassword) {
+      throw new BadRequestException(
+        'Konfirmasi password baru tidak cocok dengan password baru.',
+      );
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, passwordHash: true },
+    });
+
+    if (!user) {
+      throw new UnauthorizedException('Akun pengguna tidak ditemukan.');
+    }
+
+    if (user.passwordHash) {
+      throw new BadRequestException(
+        'Akun sudah memiliki password. Gunakan fitur ganti password.',
+      );
+    }
+
+    const newHash = await argon2.hash(dto.newPassword, {
+      type: argon2.argon2id,
+    });
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id: userId },
+        data: { passwordHash: newHash },
+      });
+
+      await this.auditLogs.record(
+        {
+          userId,
+          action: 'USER_PASSWORD_SET',
+          entityType: 'User',
+          entityId: userId,
+        },
+        tx,
+      );
+    });
+
+    return { passwordSet: true };
   }
 
   private async createPersonalWorkspaceForUser(

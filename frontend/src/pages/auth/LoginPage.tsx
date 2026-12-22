@@ -16,11 +16,17 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState(() =>
-    searchParams.get('oauthError')
-      ? 'Autentikasi Google dibatalkan atau gagal.'
-      : '',
-  );
+  const [error, setError] = useState(() => {
+    const oauthError = searchParams.get('oauthError');
+    if (!oauthError) return '';
+    if (oauthError === 'access_denied') {
+      return 'Login dengan Google dibatalkan.';
+    }
+    if (oauthError === 'email_unverified') {
+      return 'Email akun Google belum terverifikasi.';
+    }
+    return 'Autentikasi Google gagal. Silakan coba lagi.';
+  });
   const [submitting, setSubmitting] = useState(false);
   const [googleRedirecting, setGoogleRedirecting] = useState(false);
 
