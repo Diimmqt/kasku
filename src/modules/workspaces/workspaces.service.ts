@@ -297,7 +297,7 @@ export class WorkspacesService {
         })
       : basePerms;
 
-    return this.prisma.$transaction(async (tx) => {
+    const updatedMember = await this.prisma.$transaction(async (tx) => {
       const updated = await tx.workspaceMember.update({
         where: { id: target.id },
         data: {
@@ -337,6 +337,20 @@ export class WorkspacesService {
         user: updated.user,
       };
     });
+
+    if (this.notifications && target.userId !== actorUserId) {
+      await this.notifications.notifyUser({
+        userId: target.userId,
+        workspaceId,
+        type: NotificationType.FAMILY_ACTIVITY,
+        title: 'Peran atau Izin Keluarga Diperbarui',
+        message: `Peran Anda di ${actorCtx.workspaceName} diperbarui menjadi ${nextRole}.`,
+        referenceType: 'WORKSPACE_MEMBER',
+        referenceId: target.id,
+      });
+    }
+
+    return updatedMember;
   }
 
   async removeMember(
@@ -396,6 +410,18 @@ export class WorkspacesService {
       );
     });
 
+    if (this.notifications) {
+      await this.notifications.notifyUser({
+        userId: target.userId,
+        workspaceId,
+        type: NotificationType.FAMILY_ACTIVITY,
+        title: 'Dikeluarkan dari Workspace Keluarga',
+        message: `Anda telah dikeluarkan dari workspace keluarga ${actorCtx.workspaceName}.`,
+        referenceType: 'WORKSPACE',
+        referenceId: workspaceId,
+      });
+    }
+
     return { removed: true };
   }
 
@@ -432,6 +458,18 @@ export class WorkspacesService {
         tx,
       );
     });
+
+    if (this.notifications) {
+      await this.notifications.notifyWorkspaceMembers({
+        workspaceId,
+        excludeUserId: userId,
+        type: NotificationType.FAMILY_ACTIVITY,
+        title: 'Anggota Keluar dari Keluarga',
+        message: `Seorang anggota telah meninggalkan workspace ${ctx.workspaceName}.`,
+        referenceType: 'WORKSPACE',
+        referenceId: workspaceId,
+      });
+    }
 
     return { left: true };
   }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { KeyRound, LogOut, Sliders, User } from 'lucide-react';
+import { Eye, EyeOff, KeyRound, LogOut, Sliders, User } from 'lucide-react';
 import { Alert } from '../../components/ui/Alert';
 import { Button } from '../../components/ui/Button';
 import { Card } from '../../components/ui/Card';
@@ -56,11 +56,16 @@ export function SettingsPage() {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showCurrentPassword, setShowCurrentPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [securityStatus, setSecurityStatus] = useState<{
     type: 'success' | 'error';
     message: string;
   } | null>(null);
   const [savingPassword, setSavingPassword] = useState(false);
+
+  const isGoogleOnlyWithoutPassword = user?.hasPassword === false;
 
   useEffect(() => {
     if (!user) return;
@@ -172,22 +177,42 @@ export function SettingsPage() {
 
     setSavingPassword(true);
     try {
-      await apiRequest('/auth/change-password', {
-        method: 'POST',
-        body: JSON.stringify({
-          currentPassword,
-          newPassword,
-          confirmPassword,
-        }),
-      });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setSecurityStatus({
-        type: 'success',
-        message:
-          'Password berhasil diubah. Semua sesi lain telah dicabut demi keamanan.',
-      });
+      if (isGoogleOnlyWithoutPassword) {
+        await apiRequest('/auth/set-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            newPassword,
+            confirmPassword,
+          }),
+        });
+        if (user) {
+          setUser({ ...user, hasPassword: true });
+        }
+        setNewPassword('');
+        setConfirmPassword('');
+        setSecurityStatus({
+          type: 'success',
+          message:
+            'Password lokal berhasil diatur. Anda sekarang dapat masuk menggunakan email & password atau Google.',
+        });
+      } else {
+        await apiRequest('/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+            confirmPassword,
+          }),
+        });
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setSecurityStatus({
+          type: 'success',
+          message:
+            'Password berhasil diubah. Semua sesi lain telah dicabut demi keamanan.',
+        });
+      }
     } catch (err) {
       setSecurityStatus({
         type: 'error',
@@ -424,12 +449,24 @@ export function SettingsPage() {
         <div className="max-w-2xl space-y-6">
           <Card className="p-6">
             <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-              Ganti Password
+              {isGoogleOnlyWithoutPassword
+                ? 'Atur Password Lokal'
+                : 'Ganti Password'}
             </h2>
             <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-              Verifikasi password saat ini sebelum mengganti dengan password
-              baru.
+              {isGoogleOnlyWithoutPassword
+                ? 'Buat password lokal agar Anda juga bisa masuk menggunakan email dan password.'
+                : 'Verifikasi password saat ini sebelum mengganti dengan password baru.'}
             </p>
+
+            {isGoogleOnlyWithoutPassword && (
+              <div className="mt-4">
+                <Alert variant="info">
+                  Akun ini saat ini login menggunakan Google dan belum memiliki
+                  password lokal.
+                </Alert>
+              </div>
+            )}
 
             <form
               onSubmit={(e) => void handleChangePassword(e)}
@@ -441,37 +478,98 @@ export function SettingsPage() {
                 </Alert>
               )}
 
-              <Input
-                label="Password Saat Ini"
-                name="currentPassword"
-                type="password"
-                required
-                value={currentPassword}
-                onChange={(e) => setCurrentPassword(e.target.value)}
-              />
+              {!isGoogleOnlyWithoutPassword && (
+                <div className="relative">
+                  <Input
+                    label="Password Saat Ini"
+                    name="currentPassword"
+                    type={showCurrentPassword ? 'text' : 'password'}
+                    required
+                    className="pr-10"
+                    value={currentPassword}
+                    onChange={(e) => setCurrentPassword(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrentPassword((prev) => !prev)}
+                    aria-label={
+                      showCurrentPassword
+                        ? 'Sembunyikan password saat ini'
+                        : 'Tampilkan password saat ini'
+                    }
+                    className="absolute right-2.5 top-[33px] rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                  >
+                    {showCurrentPassword ? (
+                      <EyeOff className="h-4 w-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="h-4 w-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+              )}
 
-              <Input
-                label="Password Baru"
-                name="newPassword"
-                type="password"
-                required
-                minLength={8}
-                hint="Minimal 8 karakter"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  label="Password Baru"
+                  name="newPassword"
+                  type={showNewPassword ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  hint="Minimal 8 karakter"
+                  className="pr-10"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPassword((prev) => !prev)}
+                  aria-label={
+                    showNewPassword
+                      ? 'Sembunyikan password baru'
+                      : 'Tampilkan password baru'
+                  }
+                  className="absolute right-2.5 top-[33px] rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  {showNewPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
 
-              <Input
-                label="Konfirmasi Password Baru"
-                name="confirmPassword"
-                type="password"
-                required
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-              />
+              <div className="relative">
+                <Input
+                  label="Konfirmasi Password Baru"
+                  name="confirmPassword"
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  className="pr-10"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  aria-label={
+                    showConfirmPassword
+                      ? 'Sembunyikan konfirmasi password baru'
+                      : 'Tampilkan konfirmasi password baru'
+                  }
+                  className="absolute right-2.5 top-[33px] rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/30 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                >
+                  {showConfirmPassword ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
 
               <Button type="submit" loading={savingPassword}>
-                Perbarui Password
+                {isGoogleOnlyWithoutPassword
+                  ? 'Simpan Password Lokal'
+                  : 'Perbarui Password'}
               </Button>
             </form>
           </Card>
