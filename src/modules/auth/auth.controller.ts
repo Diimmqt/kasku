@@ -7,6 +7,7 @@ import {
   Post,
   Req,
   Res,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -26,6 +27,8 @@ import { LoginDto } from './dto/login.dto.js';
 import { LogoutDto } from './dto/logout.dto.js';
 import { RefreshTokenDto } from './dto/refresh-token.dto.js';
 import { RegisterDto } from './dto/register.dto.js';
+import { SetPasswordDto } from './dto/set-password.dto.js';
+import { GoogleOAuthCallbackExceptionFilter } from './filters/google-oauth-callback-exception.filter.js';
 import { GoogleOAuthGuard } from './guards/google-oauth.guard.js';
 import type { GoogleOAuthUser } from './strategies/google.strategy.js';
 
@@ -92,6 +95,21 @@ export class AuthController {
     return this.authService.changePassword(user.id, dto);
   }
 
+  @ApiBearerAuth()
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @Post('set-password')
+  @ApiOperation({
+    summary: 'Atur password lokal pertama kali untuk akun yang login via Google',
+  })
+  @ApiResponse({ status: 200, description: 'Password lokal berhasil diatur.' })
+  setPassword(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: SetPasswordDto,
+  ) {
+    return this.authService.setPassword(user.id, dto);
+  }
+
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @UseGuards(GoogleOAuthGuard)
@@ -114,6 +132,7 @@ export class AuthController {
   @Public()
   @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @UseGuards(GoogleOAuthGuard)
+  @UseFilters(GoogleOAuthCallbackExceptionFilter)
   @Get('google/callback')
   @ApiOperation({
     summary:

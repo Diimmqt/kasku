@@ -33,6 +33,8 @@ export interface UserProfile {
   dateFormat: string;
   theme: ThemePreference;
   notificationPreferences: NotificationPreferences | null;
+  hasPassword?: boolean;
+  hasGoogleAccount?: boolean;
   createdAt: string;
   updatedAt: string;
 }

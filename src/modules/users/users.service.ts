@@ -22,7 +22,36 @@ export const USER_SAFE_SELECT = {
   updatedAt: true,
 } satisfies Prisma.UserSelect;
 
-export type SafeUser = Prisma.UserGetPayload<{ select: typeof USER_SAFE_SELECT }>;
+export const USER_SAFE_WITH_AUTH_SELECT = {
+  ...USER_SAFE_SELECT,
+  passwordHash: true,
+  googleId: true,
+} satisfies Prisma.UserSelect;
+
+export type SafeUser = Prisma.UserGetPayload<{
+  select: typeof USER_SAFE_SELECT;
+}> & {
+  hasPassword?: boolean;
+  hasGoogleAccount?: boolean;
+};
+
+type UserWithAuthFlags = Prisma.UserGetPayload<{
+  select: typeof USER_SAFE_WITH_AUTH_SELECT;
+}>;
+
+export function toSafeUser(
+  record: Omit<UserWithAuthFlags, 'passwordHash' | 'googleId'> & {
+    passwordHash?: string | null;
+    googleId?: string | null;
+  },
+): SafeUser {
+  const { passwordHash, googleId, ...safe } = record;
+  return {
+    ...safe,
+    hasPassword: Boolean(passwordHash),
+    hasGoogleAccount: Boolean(googleId),
+  };
+}
 
 @Injectable()
 export class UsersService {
@@ -34,12 +63,12 @@ export class UsersService {
   async getMe(userId: string): Promise<SafeUser> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: USER_SAFE_SELECT,
+      select: USER_SAFE_WITH_AUTH_SELECT,
     });
     if (!user) {
       throw new NotFoundException('Pengguna tidak ditemukan.');
     }
-    return user;
+    return toSafeUser(user);
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto): Promise<SafeUser> {
@@ -69,7 +98,7 @@ export class UsersService {
           ...(dto.email !== undefined ? { email: dto.email } : {}),
           ...(dto.avatarUrl !== undefined ? { avatarUrl: dto.avatarUrl } : {}),
         },
-        select: USER_SAFE_SELECT,
+        select: USER_SAFE_WITH_AUTH_SELECT,
       });
 
       await this.auditLogs.record(
@@ -87,7 +116,7 @@ export class UsersService {
         tx,
       );
 
-      return updated;
+      return toSafeUser(updated);
     });
   }
 
@@ -131,7 +160,7 @@ export class UsersService {
         }
       : undefined;
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         ...(dto.preferredCurrency !== undefined
@@ -143,7 +172,8 @@ export class UsersService {
           ? { notificationPreferences: mergedNotificationPreferences }
           : {}),
       },
-      select: USER_SAFE_SELECT,
+      select: USER_SAFE_WITH_AUTH_SELECT,
     });
+    return toSafeUser(updated);
   }
 }
