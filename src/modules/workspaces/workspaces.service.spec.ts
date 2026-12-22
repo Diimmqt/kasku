@@ -11,6 +11,7 @@ import {
 import type { WorkspaceContext } from '../../common/decorators/workspace-access.decorator.js';
 import {
   InvitationStatus,
+  NotificationType,
   WorkspaceRole,
   WorkspaceType,
 } from '../../generated/prisma/enums.js';
@@ -47,6 +48,11 @@ describe('WorkspacesService', () => {
     ensureDefaultCategories: vi.fn(),
   };
 
+  const mockNotifications = {
+    notifyUser: vi.fn(),
+    notifyWorkspaceMembers: vi.fn(),
+  };
+
   let service: WorkspacesService;
 
   const ownerCtx: WorkspaceContext = {
@@ -74,6 +80,7 @@ describe('WorkspacesService', () => {
       mockPrisma as never,
       mockAuditLogs as never,
       mockCategoriesService as never,
+      mockNotifications as never,
     );
   });
 
@@ -184,5 +191,57 @@ describe('WorkspacesService', () => {
       where: { id: 'inv-1' },
       data: expect.objectContaining({ status: InvitationStatus.ACCEPTED }),
     });
+  });
+
+  it('sends FAMILY_ACTIVITY notification when member role is updated or member is removed', async () => {
+    mockPrisma.workspaceMember.findFirst.mockResolvedValue({
+      id: 'mem-2',
+      workspaceId: 'ws-fam-1',
+      userId: 'user-member',
+      role: WorkspaceRole.MEMBER,
+      permissions: {},
+      user: {
+        id: 'user-member',
+        name: 'Anggota',
+        email: 'member@kasku.app',
+        avatarUrl: null,
+      },
+    });
+    mockPrisma.workspaceMember.update.mockResolvedValue({
+      id: 'mem-2',
+      workspaceId: 'ws-fam-1',
+      userId: 'user-member',
+      role: WorkspaceRole.ADMIN,
+      joinedAt: new Date(),
+      user: {
+        id: 'user-member',
+        name: 'Anggota',
+        email: 'member@kasku.app',
+        avatarUrl: null,
+      },
+    });
+
+    await service.updateMember('ws-fam-1', 'mem-2', 'user-owner', ownerCtx, {
+      role: 'ADMIN',
+    });
+
+    expect(mockNotifications.notifyUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-member',
+        workspaceId: 'ws-fam-1',
+        type: NotificationType.FAMILY_ACTIVITY,
+      }),
+    );
+
+    await service.removeMember('ws-fam-1', 'mem-2', 'user-owner', ownerCtx);
+
+    expect(mockNotifications.notifyUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-member',
+        workspaceId: 'ws-fam-1',
+        type: NotificationType.FAMILY_ACTIVITY,
+        title: 'Dikeluarkan dari Workspace Keluarga',
+      }),
+    );
   });
 });
