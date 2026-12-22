@@ -75,6 +75,7 @@ export function NotificationsPage() {
     if (item.isRead) return;
     try {
       await apiRequest(`/notifications/${item.id}/read`, { method: 'PATCH' });
+      window.dispatchEvent(new Event('kasku:notifications-updated'));
       await loadNotifications();
     } catch (err) {
       setError(
@@ -88,6 +89,7 @@ export function NotificationsPage() {
   const handleMarkAllRead = async () => {
     try {
       await apiRequest('/notifications/read-all', { method: 'POST' });
+      window.dispatchEvent(new Event('kasku:notifications-updated'));
       await loadNotifications();
     } catch (err) {
       setError(
@@ -102,6 +104,7 @@ export function NotificationsPage() {
     setChecking(true);
     try {
       await apiRequest('/notifications/check-reminders', { method: 'POST' });
+      window.dispatchEvent(new Event('kasku:notifications-updated'));
       await loadNotifications();
     } catch (err) {
       setError(
