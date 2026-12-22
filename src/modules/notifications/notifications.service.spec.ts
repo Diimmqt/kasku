@@ -78,5 +78,53 @@ describe('NotificationsService', () => {
     expect(updated.isRead).toBe(true);
     expect(prisma.notification.update).toHaveBeenCalled();
   });
+
+  it('respects granular user notificationPreferences per notification type', async () => {
+    const disabledCases: Array<{
+      prefKey: string;
+      type: NotificationType;
+    }> = [
+      { prefKey: 'budgetAlerts', type: NotificationType.BUDGET_WARNING },
+      { prefKey: 'budgetAlerts', type: NotificationType.BUDGET_EXCEEDED },
+      { prefKey: 'savingsGoalAlerts', type: NotificationType.GOAL_ACHIEVED },
+      { prefKey: 'debtDueReminders', type: NotificationType.DEBT_DUE_SOON },
+      { prefKey: 'debtDueReminders', type: NotificationType.DEBT_OVERDUE },
+      { prefKey: 'familyActivityAlerts', type: NotificationType.FAMILY_ACTIVITY },
+    ];
+
+    for (const item of disabledCases) {
+      prisma.user.findUnique.mockResolvedValueOnce({
+        id: 'u-1',
+        notificationPreferences: { [item.prefKey]: false },
+      });
+
+      const res = await service.notifyUser({
+        userId: 'u-1',
+        type: item.type,
+        title: 'Test',
+        message: 'Test',
+      });
+
+      expect(res).toBeNull();
+    }
+
+    expect(prisma.notification.create).not.toHaveBeenCalled();
+
+    prisma.user.findUnique.mockResolvedValueOnce({
+      id: 'u-1',
+      notificationPreferences: { budgetAlerts: false },
+    });
+    prisma.notification.create.mockResolvedValueOnce({ id: 'n-created' });
+
+    const allowed = await service.notifyUser({
+      userId: 'u-1',
+      type: NotificationType.GOAL_ACHIEVED,
+      title: 'Target Tercapai',
+      message: 'Selamat!',
+    });
+
+    expect(allowed).toEqual({ id: 'n-created' });
+    expect(prisma.notification.create).toHaveBeenCalledTimes(1);
+  });
 });
 

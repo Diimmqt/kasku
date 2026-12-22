@@ -106,8 +106,24 @@ export class NotificationsService {
     if (!user) return null;
 
     const prefs = user.notificationPreferences as Record<string, unknown> | null;
-    if (prefs && prefs.inApp === false) {
-      return null;
+    if (prefs) {
+      if (prefs.inApp === false) {
+        return null;
+      }
+
+      const preferenceKeyByType: Partial<Record<NotificationType, string>> = {
+        [NotificationType.BUDGET_WARNING]: 'budgetAlerts',
+        [NotificationType.BUDGET_EXCEEDED]: 'budgetAlerts',
+        [NotificationType.GOAL_ACHIEVED]: 'savingsGoalAlerts',
+        [NotificationType.DEBT_DUE_SOON]: 'debtDueReminders',
+        [NotificationType.DEBT_OVERDUE]: 'debtDueReminders',
+        [NotificationType.FAMILY_ACTIVITY]: 'familyActivityAlerts',
+      };
+
+      const prefKey = preferenceKeyByType[input.type];
+      if (prefKey && prefs[prefKey] === false) {
+        return null;
+      }
     }
 
     if (input.deduplicate && input.referenceType && input.referenceId) {
