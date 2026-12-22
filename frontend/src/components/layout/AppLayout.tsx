@@ -29,7 +29,6 @@ interface NavSection {
     label: string;
     to: string;
     icon: typeof LayoutDashboard;
-    disabled?: boolean;
     badge?: number;
   }[];
 }
@@ -50,13 +49,22 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    apiRequest<{ unreadCount: number }>('/notifications/unread-count')
-      .then((res) => {
-        if (active) setUnreadNotifications(res.unreadCount);
-      })
-      .catch(() => undefined);
+    const fetchUnreadCount = () => {
+      apiRequest<{ unreadCount: number }>('/notifications/unread-count')
+        .then((res) => {
+          if (active) setUnreadNotifications(res.unreadCount);
+        })
+        .catch(() => undefined);
+    };
+
+    fetchUnreadCount();
+    window.addEventListener('kasku:notifications-updated', fetchUnreadCount);
     return () => {
       active = false;
+      window.removeEventListener(
+        'kasku:notifications-updated',
+        fetchUnreadCount,
+      );
     };
   }, [location.pathname, activeWorkspace?.id]);
 
@@ -226,25 +234,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
             <ul className="space-y-1">
               {section.items.map((item) => {
                 const Icon = item.icon;
-                if (item.disabled) {
-                  return (
-                    <li key={item.to}>
-                      <span
-                        title="Akan diaktifkan pada tahap modul berikutnya"
-                        className="flex cursor-not-allowed items-center justify-between rounded-xl px-3 py-2 text-sm text-slate-400 dark:text-slate-600"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <Icon className="h-4 w-4" />
-                          {item.label}
-                        </span>
-                        <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-400 dark:bg-slate-800 dark:text-slate-500">
-                          Segera
-                        </span>
-                      </span>
-                    </li>
-                  );
-                }
-
                 return (
                   <li key={item.to}>
                     <NavLink
